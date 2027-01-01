@@ -208,7 +208,7 @@ int proc_vwritebuf(uint64_t proc, const void *addr, const void *indata, size_t d
 
 uint64_t physread64(uint64_t pa)
 {
-	uint64_t v;
+	uint64_t v = 0;
 	physreadbuf(pa, &v, sizeof(v));
 	return v;
 }
@@ -220,21 +220,21 @@ uint64_t physread_ptr(uint64_t pa)
 
 uint32_t physread32(uint64_t pa)
 {
-	uint32_t v;
+	uint32_t v = 0;
 	physreadbuf(pa, &v, sizeof(v));
 	return v;
 }
 
 uint16_t physread16(uint64_t pa)
 {
-	uint16_t v;
+	uint16_t v = 0;
 	physreadbuf(pa, &v, sizeof(v));
 	return v;
 }
 
 uint8_t physread8(uint64_t pa)
 {
-	uint8_t v;
+	uint8_t v = 0;
 	physreadbuf(pa, &v, sizeof(v));
 	return v;
 }
@@ -310,7 +310,7 @@ uint16_t kread16(uint64_t va)
 
 uint8_t kread8(uint64_t va)
 {
-	uint8_t v;
+	uint8_t v = 0;
 	kreadbuf(va, &v, sizeof(v));
 	return v;
 }
