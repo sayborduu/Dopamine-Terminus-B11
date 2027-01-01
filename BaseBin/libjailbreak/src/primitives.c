@@ -263,8 +263,8 @@ int physwrite8(uint64_t pa, uint8_t v)
 
 uint64_t kread64(uint64_t va)
 {
-	uint64_t v;
-	kreadbuf(va, &v, sizeof(v));
+	uint64_t v = 0;
+	if (kreadbuf(va, &v, sizeof(v)) != 0) return 0;
 	return v;
 }
 
@@ -296,15 +296,15 @@ uint64_t kread_smrptr(uint64_t va)
 
 uint32_t kread32(uint64_t va)
 {
-	uint32_t v;
-	kreadbuf(va, &v, sizeof(v));
+	uint32_t v = 0;
+	if (kreadbuf(va, &v, sizeof(v)) != 0) return 0;
 	return v;
 }
 
 uint16_t kread16(uint64_t va)
 {
-	uint16_t v;
-	kreadbuf(va, &v, sizeof(v));
+	uint16_t v = 0;
+	if (kreadbuf(va, &v, sizeof(v)) != 0) return 0;
 	return v;
 }
 
