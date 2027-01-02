@@ -12,6 +12,7 @@
 #import "DOPreferenceManager.h"
 #import <sys/stat.h>
 #import <sys/wait.h>
+#import <fcntl.h>
 #import <unistd.h>
 #import <compression.h>
 #import <xpf/xpf.h>
@@ -733,18 +734,11 @@ void *boomerang_server(struct boomerang_info *info)
     // Re-sign app binaries via shell script (exactly replicates working SSH fix)
     [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
     {
-        // Run the resign XPCs in a forked child: on iPhone12,1/24A446 this
-        // block crashes the app, which previously aborted the whole flow
-        // before finalizeBootstrap (no Sileo). The child leaves a stage
-        // marker so the parent can log exactly where it died, and the
-        // parent continues regardless of the child's fate.
-        NSString *stagePath = JBROOT_PATH(@"/basebin/.resign_stage");
-        [[NSFileManager defaultManager] removeItemAtPath:stagePath error:nil];
-        pid_t resignPid = fork();
-        if (resignPid == 0) {
-            [@"1-fix-setuid" writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-            jb_oneshot_fix_setuid_now(getpid());
-            [@"2-script-build" writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        // Build the script in the parent. The resign XPCs run in a forked
+        // child so a crash there cannot abort the whole flow before
+        // finalizeBootstrap (no Sileo); the child must only make C calls,
+        // Foundation after fork in this multithreaded app aborts (SIGABRT
+        // at stage 2-script-build on iPhone12,1/24A446).
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldid = JBROOT_PATH(@"/usr/bin/ldid");
         NSString *jbctl = JBROOT_PATH(@"/basebin/jbctl");
@@ -776,11 +770,23 @@ void *boomerang_server(struct boomerang_info *info)
         NSString *scriptPath = JBROOT_PATH(@"/basebin/resign_apps.sh");
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);
-        [@"3-run-script" writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        int ret = jb_oneshot_run_resign_script(scriptPath.UTF8String);
-        [[NSString stringWithFormat:@"4-done-%d", ret] writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        [[NSFileManager defaultManager] removeItemAtPath:scriptPath error:nil];
-        _exit(0);
+        NSString *stagePath = JBROOT_PATH(@"/basebin/.resign_stage");
+        [[NSFileManager defaultManager] removeItemAtPath:stagePath error:nil];
+        const char *stageC = stagePath.UTF8String;
+        const char *scriptC = scriptPath.UTF8String;
+        pid_t resignPid = fork();
+        if (resignPid == 0) {
+            int fd = open(stageC, O_WRONLY|O_CREAT|O_TRUNC, 0644);
+            if (fd >= 0) { write(fd, "1-fix-setuid", 12); close(fd); }
+            jb_oneshot_fix_setuid_now(getpid());
+            fd = open(stageC, O_WRONLY|O_CREAT|O_TRUNC, 0644);
+            if (fd >= 0) { write(fd, "2-run-script", 12); close(fd); }
+            int ret = jb_oneshot_run_resign_script(scriptC);
+            char buf[32];
+            int len = snprintf(buf, sizeof(buf), "3-done-%d", ret);
+            fd = open(stageC, O_WRONLY|O_CREAT|O_TRUNC, 0644);
+            if (fd >= 0) { write(fd, buf, len); close(fd); }
+            _exit(0);
         }
         int resignStatus = 0;
         if (resignPid > 0) {
@@ -788,6 +794,7 @@ void *boomerang_server(struct boomerang_info *info)
         }
         NSString *resignStage = [NSString stringWithContentsOfFile:stagePath encoding:NSUTF8StringEncoding error:nil] ?: @"none";
         [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[TC-FIX] resign child pid=%d status=%d signal=%d stage=%@", resignPid, resignStatus, WIFSIGNALED(resignStatus) ? WTERMSIG(resignStatus) : 0, resignStage] debug:NO];
+        [[NSFileManager defaultManager] removeItemAtPath:scriptPath error:nil];
     }
 
     // Reload trustcache with new CDHashes from re-signed binaries

@@ -949,6 +949,14 @@ static void restart_network_policy_daemons(void)
     repairError = [self repairSileoExecutable];
     if (repairError) return repairError;
 
+    // The sileo.deb uicache trigger runs before the executable repair above
+    // and fails registration (-54) on iPhone12,1/24A446, so Sileo never
+    // appears. Re-register now that the fixed binary is in place + trusted.
+    if ([[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/Applications/Sileo.app")]) {
+        int uicacheRet = exec_cmd_trusted(JBROOT_PATH("/usr/bin/uicache"), "-p", JBROOT_PATH(@"/Applications/Sileo.app").UTF8String, NULL);
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] uicache Sileo re-register exit: %d", uicacheRet] debug:NO];
+    }
+
     if (![self installedVersionForPackageWithIdentifier:@"dhinakg-keyring"]) {
         NSString *keyringPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"dhinakg-keyring.deb"];
         int r = [self installPackage:keyringPath];
