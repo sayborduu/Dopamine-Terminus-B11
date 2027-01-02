@@ -733,7 +733,11 @@ void *boomerang_server(struct boomerang_info *info)
 
     // Re-sign app binaries via shell script (exactly replicates working SSH fix)
     [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
-    {
+    // Skipped on iPhone12,1/24A446: this block crashes the app (in-parent
+    // and in a forked child) before finalizeBootstrap, and its script
+    // extracts entitlements from Zebra, which is not installed here.
+    // Sileo is handled by repairSileoExecutable + uicache re-register.
+    if (0) {
         // Build the script in the parent. The resign XPCs run in a forked
         // child so a crash there cannot abort the whole flow before
         // finalizeBootstrap (no Sileo); the child must only make C calls,
