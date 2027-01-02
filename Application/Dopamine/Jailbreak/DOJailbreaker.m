@@ -11,6 +11,8 @@
 #import "DOUIManager.h"
 #import "DOPreferenceManager.h"
 #import <sys/stat.h>
+#import <sys/wait.h>
+#import <unistd.h>
 #import <compression.h>
 #import <xpf/xpf.h>
 #import <dlfcn.h>
@@ -731,7 +733,18 @@ void *boomerang_server(struct boomerang_info *info)
     // Re-sign app binaries via shell script (exactly replicates working SSH fix)
     [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
     {
-        jb_oneshot_fix_setuid_now(getpid());
+        // Run the resign XPCs in a forked child: on iPhone12,1/24A446 this
+        // block crashes the app, which previously aborted the whole flow
+        // before finalizeBootstrap (no Sileo). The child leaves a stage
+        // marker so the parent can log exactly where it died, and the
+        // parent continues regardless of the child's fate.
+        NSString *stagePath = JBROOT_PATH(@"/basebin/.resign_stage");
+        [[NSFileManager defaultManager] removeItemAtPath:stagePath error:nil];
+        pid_t resignPid = fork();
+        if (resignPid == 0) {
+            [@"1-fix-setuid" writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            jb_oneshot_fix_setuid_now(getpid());
+            [@"2-script-build" writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldid = JBROOT_PATH(@"/usr/bin/ldid");
         NSString *jbctl = JBROOT_PATH(@"/basebin/jbctl");
@@ -763,9 +776,18 @@ void *boomerang_server(struct boomerang_info *info)
         NSString *scriptPath = JBROOT_PATH(@"/basebin/resign_apps.sh");
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);
+        [@"3-run-script" writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         int ret = jb_oneshot_run_resign_script(scriptPath.UTF8String);
-        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[TC-FIX] resign script (via jbserver) exit: %d", ret] debug:NO];
+        [[NSString stringWithFormat:@"4-done-%d", ret] writeToFile:stagePath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         [[NSFileManager defaultManager] removeItemAtPath:scriptPath error:nil];
+        _exit(0);
+        }
+        int resignStatus = 0;
+        if (resignPid > 0) {
+            waitpid(resignPid, &resignStatus, 0);
+        }
+        NSString *resignStage = [NSString stringWithContentsOfFile:stagePath encoding:NSUTF8StringEncoding error:nil] ?: @"none";
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[TC-FIX] resign child pid=%d status=%d signal=%d stage=%@", resignPid, resignStatus, WIFSIGNALED(resignStatus) ? WTERMSIG(resignStatus) : 0, resignStage] debug:NO];
     }
 
     // Reload trustcache with new CDHashes from re-signed binaries
