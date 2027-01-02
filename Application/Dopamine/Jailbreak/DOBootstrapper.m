@@ -958,7 +958,7 @@ static void restart_network_policy_daemons(void)
         // Registration still fails -54: lsd may be running without the
         // rootlesshooks entitlement grant. Restart lsd (launchd hook should
         // re-inject systemhook/rootlesshooks into the new instance), then
-        // register all jailbreak apps again.
+        // register all jailbreak apps again (retry build).
         exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "lsd", NULL);
         exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "iconservicesagent", NULL);
         sleep(3);
