@@ -955,6 +955,17 @@ static void restart_network_policy_daemons(void)
     if ([[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/Applications/Sileo.app")]) {
         int uicacheRet = exec_cmd_trusted(JBROOT_PATH("/usr/bin/uicache"), "-p", JBROOT_PATH(@"/Applications/Sileo.app").UTF8String, NULL);
         [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] uicache Sileo re-register exit: %d", uicacheRet] debug:NO];
+        // Registration still fails -54: lsd may be running without the
+        // rootlesshooks entitlement grant. Restart lsd (launchd hook should
+        // re-inject systemhook/rootlesshooks into the new instance), then
+        // register all jailbreak apps again.
+        exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "lsd", NULL);
+        exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "iconservicesagent", NULL);
+        sleep(3);
+        int uicacheAllRet = exec_cmd_trusted(JBROOT_PATH("/usr/bin/uicache"), "-a", NULL);
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] uicache -a after lsd restart exit: %d", uicacheAllRet] debug:NO];
+        int uicacheRet2 = exec_cmd_trusted(JBROOT_PATH("/usr/bin/uicache"), "-p", JBROOT_PATH(@"/Applications/Sileo.app").UTF8String, NULL);
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] uicache Sileo re-register after lsd restart exit: %d", uicacheRet2] debug:NO];
     }
 
     if (![self installedVersionForPackageWithIdentifier:@"dhinakg-keyring"]) {
