@@ -953,6 +953,23 @@ static void restart_network_policy_daemons(void)
     // and fails registration (-54) on iPhone12,1/24A446, so Sileo never
     // appears. Re-register now that the fixed binary is in place + trusted.
     if ([[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/Applications/Sileo.app")]) {
+        // Sileo icon registers but crashes on open: the persona-fixed binary
+        // needs an ldid re-sign + trust after repair (upstream resign script
+        // did this via jbserver XPC, which crashes the app here). Dopamine
+        // is already root in finalize, so do it directly.
+        NSString *resignScript = [NSString stringWithFormat:
+            @"%@ -e %@ > /tmp/jb_sileo_ent.plist 2>/dev/null; "
+            @"if [ -s /tmp/jb_sileo_ent.plist ]; then "
+            @"%@ -S/tmp/jb_sileo_ent.plist %@; %@ trust %@; "
+            @"%@ -S/tmp/jb_sileo_ent.plist %@; %@ trust %@; "
+            @"fi; rm -f /tmp/jb_sileo_ent.plist",
+            JBROOT_PATH(@"/usr/bin/ldid"), JBROOT_PATH(@"/Applications/Sileo.app/Sileo"),
+            JBROOT_PATH(@"/usr/bin/ldid"), JBROOT_PATH(@"/Applications/Sileo.app/Sileo"),
+            JBROOT_PATH(@"/basebin/jbctl"), JBROOT_PATH(@"/Applications/Sileo.app/Sileo"),
+            JBROOT_PATH(@"/usr/bin/ldid"), JBROOT_PATH(@"/Applications/Sileo.app/giveMeRoot"),
+            JBROOT_PATH(@"/basebin/jbctl"), JBROOT_PATH(@"/Applications/Sileo.app/giveMeRoot")];
+        int resignRet = exec_cmd_trusted(JBROOT_PATH("/usr/bin/bash"), "-c", resignScript.UTF8String, NULL);
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] ldid re-sign Sileo exit: %d", resignRet] debug:NO];
         int uicacheRet = exec_cmd_trusted(JBROOT_PATH("/usr/bin/uicache"), "-p", JBROOT_PATH(@"/Applications/Sileo.app").UTF8String, NULL);
         [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] uicache Sileo re-register exit: %d", uicacheRet] debug:NO];
         // Registration still fails -54: lsd may be running without the
